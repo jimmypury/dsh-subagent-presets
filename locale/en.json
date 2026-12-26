@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Subagent presets",
+    "description": "Create named delegation tools with a purpose, role instructions, an Agent preset and model settings. Open this plugin to edit them. The parent chooses when to delegate."
+  }
+}
