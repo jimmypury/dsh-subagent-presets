@@ -1,4 +1,4 @@
 - insert:
     - id: dsh-subagent-presets
-      name: dsh-subagent-presets
+      name: '@jimmypury/dsh-subagent-presets'
       config: {}

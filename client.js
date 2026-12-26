@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: 'dsh-subagent-presets',
+  id: '@jimmypury/dsh-subagent-presets',
   factory(require) {
     const { createElement: h, useState, useEffect, useSyncExternalStore } = require('react')
     const namespace = 'dsh-subagent-presets'
@@ -243,7 +243,7 @@ window.__ModuleLoader__.load({
           subscribe: fn => form.subscribe(fn), getSnapshot: () => form.getSnapshot(),
           mutate: (ops, revision) => form.mutate(ops, revision),
         }
-        ctx.slots.inject(slot, () => ctx.slots.register({ name: slot, key: namespace, locale: namespace },
+        ctx.slots.inject(slot, () => ctx.slots.register({ name: slot, key: '@jimmypury/dsh-subagent-presets', locale: namespace },
           ({ t }) => h(Editor, { t, form: store, remote })))
       },
     }
