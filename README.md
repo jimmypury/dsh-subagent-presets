@@ -1,6 +1,7 @@
 # DSH Subagent Presets · 子智能体预设
 
 [![CI](https://github.com/jimmypury/dsh-subagent-presets/actions/workflows/ci.yml/badge.svg)](https://github.com/jimmypury/dsh-subagent-presets/actions/workflows/ci.yml)
+[![npm version](https://img.shields.io/npm/v/@jimmypury/dsh-subagent-presets?logo=npm)](https://www.npmjs.com/package/@jimmypury/dsh-subagent-presets)
 
 在 DeepSeek Harness 的 Web 插件页，为常用任务保存子智能体的用途、角色指令、模型和思考强度。每条启用的预设提供一个 `preset_<id>` 工具。父智能体能看到用途说明，调用时只需提供具体任务。
 
@@ -12,15 +13,17 @@
 
 需要支持插件配置页的 DSH Web。开发基线为 `0.3.0-rc.4`，需有原生 `spawn` 服务。
 
+从早期无作用域版本迁移时，先备份预设并移除旧插件。两个包使用同一个设置 ID，请勿同时启用。
+
+在 DSH Web 打开 **插件 → 添加插件**，输入 npm 包名 [`@jimmypury/dsh-subagent-presets`](https://www.npmjs.com/package/@jimmypury/dsh-subagent-presets)。也可以通过命令行安装同一个包。
+
 ```sh
 dsh plugin --profile web add @jimmypury/dsh-subagent-presets
 ```
 
-从早期无作用域版本迁移时，先备份预设并移除旧插件。两个包使用同一个设置 ID，请勿同时启用。
+如需从源码安装，克隆此仓库并执行 `npm ci --ignore-scripts`，然后在 **添加插件** 中输入仓库目录的绝对路径。
 
-1. 也可在 DSH Web 打开 **插件 → 添加插件**，输入 `@jimmypury/dsh-subagent-presets`。从源码安装时，克隆此仓库，执行 `npm ci --ignore-scripts`，再选择仓库目录的绝对路径。
-2. 打开 **插件 → 子智能体预设**，点击 **添加预设**。初始列表为空。
-3. 填写 ID 和用途，按需设置其他字段，点击 **保存全部**。新配置会在 DSH 下一次读取可用工具时生效。若列表没有更新，可刷新页面或在新会话中查看。
+安装后打开 **插件 → 子智能体预设**，点击 **添加预设**。填写 ID 和用途，按需设置其他字段，点击 **保存全部**。新配置会在 DSH 下一次读取可用工具时生效。若列表没有更新，可刷新页面或在新会话中查看。
 
 ## 选择委派策略
 
@@ -61,7 +64,11 @@ dsh plugin --profile web add @jimmypury/dsh-subagent-presets
 
 ## English guide
 
-Open **Plugins → Add plugin** in DSH Web and enter `@jimmypury/dsh-subagent-presets`. If migrating, back up your presets and remove the old unscoped plugin first. Both packages use the same settings ID. For a local installation clone this repo, run `npm ci --ignore-scripts`, then add the absolute directory. Open **Plugins → Subagent presets**, add a preset, and choose **Save all**.
+If migrating from the old unscoped plugin, back up your presets and remove it first. Both packages use the same settings ID.
+
+Open **Plugins → Add plugin** in DSH Web and enter the npm package name [`@jimmypury/dsh-subagent-presets`](https://www.npmjs.com/package/@jimmypury/dsh-subagent-presets). To install from source, clone this repo, run `npm ci --ignore-scripts`, then add the absolute directory.
+
+Open **Plugins → Subagent presets**, add a preset, and choose **Save all**.
 
 For example, create `review`, describe when to use it, and ask the parent to “Call `preset_review` to review the current diff.” Each enabled row exposes a separate delegation tool. DSH handles the child lifecycle through `spawn`.
 
