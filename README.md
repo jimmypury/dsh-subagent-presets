@@ -4,7 +4,7 @@
 
 在 DeepSeek Harness 的 Web 插件页，为常用任务保存子智能体的用途、角色指令、模型和思考强度。每条启用的预设提供一个 `preset_<id>` 工具。父智能体能看到用途说明，调用时只需提供具体任务。
 
-**原有的 `subagent` 和 `subagent_fork` 保持可用。** 插件不拦截它们，也不自动分类任务。要保证某次委派使用特定配置，请在请求里点名工具。
+默认情况下，主智能体会收到优先使用匹配预设的指引。它根据「何时使用」判断任务适合哪个角色，插件将这个角色的模型和思考强度应用到子智能体。也可以在请求中点名 `preset_<id>`。
 
 [English guide](#english-guide) · [开发与发布](#开发与发布) · [许可证](#许可证)
 
@@ -22,7 +22,21 @@ dsh plugin --profile web add @jimmypury/dsh-subagent-presets
 2. 打开 **插件 → 子智能体预设**，点击 **添加预设**。初始列表为空。
 3. 填写 ID 和用途，按需设置其他字段，点击 **保存全部**。新配置会在 DSH 下一次读取可用工具时生效。若列表没有更新，可刷新页面或在新会话中查看。
 
-## 示例：创建代码审查助手
+## 选择委派策略
+
+打开 **插件 → 子智能体预设 → 主智能体委派策略**，选好后点击 **保存全部**。设置对整个配置环境生效。已有配置无需重填，升级后默认使用「优先使用预设」。
+
+| 模式 | 主智能体如何委派独立任务 |
+| --- | --- |
+| 优先使用预设 `prefer` | 先按用途匹配，尊重用户指定的工具、角色或模型。用户明确要求、没有合适预设或预设无法启动时，可回退到 `subagent`。这条指引由模型执行，无法保证每次命中。 |
+| 仅用预设独立委派 `strict` | 有可用预设时，插件会拦截主智能体直接调用 `subagent`，即使用户明确要求。无匹配或预设启动失败时，主智能体应自行处理或说明限制。 |
+| 关闭引导 `off` | 保留预设工具，撤下选择指引和调用限制，恢复旧版行为。 |
+
+需要继承对话时仍可使用环境提供的 `subagent_fork`。插件只对主智能体直接可见的工具生效。停用、ID 冲突、路由字段不完整或在当前作用域被隐藏的预设不参与引导。没有符合条件的预设时，严格模式也不会拦截。模型服务能否实际启动仍由 DSH 和提供方决定。
+
+默认开启的 `explainChoice` 提示主智能体把简短的选用或回退原因写入任务描述，方便在会话里查看。可单独关闭。插件不另存日志，也不把角色指令、模型 ID 或思考强度复制到系统指引中。
+
+## 创建代码审查助手
 
 | 字段 | 示例 |
 | --- | --- |
@@ -43,13 +57,21 @@ dsh plugin --profile web add @jimmypury/dsh-subagent-presets
 - 角色指令放在子智能体首次任务的开头。基础 Agent 预设提供系统指令和工具组合。角色文字无法强制只读或限制权限，请通过 DSH 的权限设置控制访问。不要在这些字段里放密钥。
 - 提供方和模型一起留空时继承父智能体当前模型与强度。指定模型且未选强度时使用模型默认档位。手动输入的 ID 在实际调用时由 DSH 和提供方解析，不可用的配置可能导致委派失败。
 - 预设采用用户固定配置。模型无法通过调用参数改写这些字段。DSH 给通用 `subagent` 自主选模设置的白名单并不约束这些固定模型。请只给受信任的用户开放配置权限，留意对应提供方的数据访问和费用。
-- 本插件只管理自己创建的委派工具。停用或删除预设会影响后续委派，已启动的任务仍由 DSH 管理。禁用插件可撤下所有这些工具。
+- 停用或删除预设会影响后续委派，已启动的任务仍由 DSH 管理。禁用插件可撤下预设工具、选择指引和调用限制。严格模式只限制原生 `subagent` 入口，权限控制仍由 DSH 负责。
 
 ## English guide
 
 Open **Plugins → Add plugin** in DSH Web and enter `@jimmypury/dsh-subagent-presets`. If migrating, back up your presets and remove the old unscoped plugin first. Both packages use the same settings ID. For a local installation clone this repo, run `npm ci --ignore-scripts`, then add the absolute directory. Open **Plugins → Subagent presets**, add a preset, and choose **Save all**.
 
-For example, create `review`, describe when to use it, and ask the parent to “Call `preset_review` to review the current diff.” Each enabled row exposes a separate delegation tool. The parent chooses the tool. The built-in delegation tools stay available, with no automatic router. DSH handles the child lifecycle through `spawn`.
+For example, create `review`, describe when to use it, and ask the parent to “Call `preset_review` to review the current diff.” Each enabled row exposes a separate delegation tool. DSH handles the child lifecycle through `spawn`.
+
+Under **Main agent delegation**, choose a mode and select **Save all**. Existing configurations default to `prefer`.
+
+- `prefer` guides the main agent to match each task to a preset by description. Explicit user choices take priority. Direct `subagent` calls remain available for explicit requests, unmatched tasks or failed launches. The model makes the choice.
+- `strict` blocks direct `subagent` calls by the main agent, even on request, while it can see at least one eligible preset. If none fits or a launch fails, the agent should handle the work or explain the limitation.
+- `off` keeps the tools and disables both guidance and enforcement.
+
+The policy skips disabled, duplicate, incomplete and hidden routes. With no eligible preset the plugin imposes no restrictions. The policy leaves `subagent_fork` available for inherited context where supported. It does not enforce permissions or check provider availability. By default `explainChoice` asks the agent to include a brief reason in the task description. The plugin keeps no separate log.
 
 The role text prefixes the first task. The optional base Agent preset supplies system instructions and tools. Role instructions do not enforce permissions. Leave the provider and model empty to inherit the parent route and effort. With an explicit model, empty effort requests that model’s default. A token limit of zero inherits the parent limit.
 
@@ -63,7 +85,9 @@ npm test
 npm pack --dry-run
 ```
 
-客户端使用 DSH 提供的 React、`plugins.bundle.config` 插槽和 `configForms`。宿主通过 `ctx.tools.include` 提供工具，并调用 `ctx.subagents.startActivation`。本仓库无需前端构建。自动测试覆盖配置和委派请求，采用模拟的 DSH 服务，不产生模型费用。手工验证时请在测试环境新增一条预设、刷新确认保存、调用一次，再停用并确认工具消失。
+客户端使用 DSH 提供的 React、`plugins.bundle.config` 插槽和 `configForms`。宿主通过 `ctx.tools.include` 提供工具，调用 `ctx.subagents.startActivation`。`ctx.systemPrompt.section` 按每一步可见工具生成指引，`ctx.tools.guard` 负责严格模式。无需前端构建。
+
+单元测试使用模拟服务。设置 `DSH_INSTALL_DIR` 指向本机 DSH CLI 包目录时，`npm test` 还会在隔离的 Cordis 环境运行集成测试，验证提示词装配、热更新、拦截与卸载。测试不会调用真实模型或写入用户配置。手工验证时可在测试环境保存预设并刷新，依次检查默认选择、严格模式拦截、停用最后一个预设后恢复原生调用。
 
 GitHub Actions 在分支推送和拉取请求时运行测试和打包检查。发布前将版本同步到 `package.json` 和锁文件，推送同名 `vX.Y.Z` 标签。`publish.yml` 检查版本、运行测试并发布带来源证明的公开 npm 包。首次发布可在仓库 Actions Secrets 中配置具有发布权限的 `NPM_TOKEN`。后续可在 npm 将 GitHub Actions 可信发布者设为 `jimmypury/dsh-subagent-presets` 的 `publish.yml`，然后移除令牌。
 

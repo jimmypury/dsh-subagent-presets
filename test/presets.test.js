@@ -6,29 +6,112 @@ const preset = { id: 'review', description: 'Review a diff' }
 const args = { name: 'reviewer', description: 'Inspect changes', prompt: 'Check the API.' }
 const exec = { agent: { id: 42 }, signal: new AbortController().signal }
 
-function harness(initial) {
-  let rows, source, dispose
+function harness(initial, options = {}) {
+  let config, source, section, guard
   const calls = []
-  const save = presets => { rows = Config({ presets }).presets.get() }
+  const disposers = []
+  const save = (presets, settings = options) => { config = Config({ presets, ...settings }) }
   save(initial)
+  const native = ['subagent', 'subagent_fork', 'list_subagent_models'].map(name => ({ name }))
+  const all = () => source.getAll()
   apply({
-    effect(run) { dispose = run() },
-    tools: { include(value) { source = value; return () => { source = null } } },
+    effect(run) { disposers.push(run()) },
+    tools: {
+      include(value) { source = value; return () => { source = null } },
+      getAll(scope) { return scope?.tools ?? [...native, ...all()] },
+      guard(value) { guard = value; return () => { guard = null } },
+    },
+    systemPrompt: {
+      getSectionOrder(key) { assert.equal(key, 'TOOL_SUBAGENT'); return 2800 },
+      section(value) { section = value; return () => { section = null } },
+    },
     subagents: {
       resolveMaxDepth: () => 3,
       async startActivation(request) { calls.push(request); return { name: 'reviewer' } },
     },
-  }, { presets: { get: () => rows } })
-  return { save, calls, dispose, get: () => source?.get('preset_review'), all: () => source.getAll() }
+  }, Object.fromEntries(Object.keys(config).map(key => [key, { get: () => config[key].get() }])))
+  return {
+    save, calls, get: () => source?.get('preset_review'), all,
+    dispose: () => disposers.reverse().forEach(fn => fn()),
+    guidance: (context = {}) => section?.text(context),
+    denial: (overrides = {}) => guard?.({ ...exec, name: 'subagent', ...overrides }),
+  }
 }
 
 test('new installation registers no tools and removes the source on unload', () => {
   const h = harness()
   assert.deepEqual(h.all(), [])
+  assert.equal(h.guidance(), '')
   h.save([preset])
   assert.equal(h.get(), h.all()[0])
   h.dispose()
   assert.equal(h.get(), undefined)
+  assert.equal(h.guidance(), undefined)
+  assert.equal(h.denial(), undefined)
+})
+
+test('legacy configs prefer enabled roles, with user choice, discovery and fork guidance', () => {
+  const h = harness([{ ...preset, prompt: 'secret', provider: 'private', model: 'hidden' },
+    { ...preset, id: 'other', enabled: false }])
+  const text = h.guidance()
+  assert.match(text, /Prefer a matching preset/)
+  assert.match(text, /preset_review/)
+  assert.match(text, /explicit user/)
+  assert.match(text, /list_subagent_models/)
+  assert.match(text, /subagent_fork/)
+  assert.match(text, /reason/)
+  assert.doesNotMatch(text, /preset_other|secret|private|hidden/)
+  assert.equal(h.denial(), undefined)
+  h.save([{ ...preset, id: 'custom' }], { explainChoice: false })
+  assert.match(h.guidance(), /preset_custom/)
+  assert.doesNotMatch(h.guidance(), /preset_review|reason/)
+  h.save([preset], { delegationMode: 'off' })
+  assert.equal(h.guidance(), '')
+  assert.ok(h.get())
+  assert.equal(h.denial(), undefined)
+  assert.throws(() => harness([], { delegationMode: 'unknown' }))
+})
+
+test('guidance respects captured declarations, restrictions, shadowing and host wrappers', () => {
+  const h = harness([preset, { ...preset, id: 'fix' }])
+  const scope = { tools: [] }
+  assert.equal(h.guidance({ scope }), '')
+  const toolStep = { agent: scope, declarations: [{ name: 'preset_review', origin: h.get() }, { name: 'preset_fix' }] }
+  const text = h.guidance({ scope, toolStep })
+  assert.match(text, /preset_review/)
+  assert.doesNotMatch(text, /preset_fix|subagent_fork|list_subagent_models|Use subagent/)
+  assert.equal(h.guidance({ scope: { tools: [] }, toolStep }), '')
+  h.save([{ ...preset, model: 'other', provider: 'p' }])
+  assert.equal(h.guidance({ scope, toolStep }), '')
+})
+
+test('strict mode denies only direct generic delegation from the main agent with visible presets', () => {
+  const h = harness([preset], { delegationMode: 'strict' })
+  assert.match(h.guidance(), /Use only/)
+  assert.doesNotMatch(h.guidance(), /list_subagent_models|Use subagent only/)
+  assert.match(h.denial(), /preset_review/)
+  assert.equal(h.denial({ name: 'subagent_fork' }), undefined)
+  assert.equal(h.denial({ name: 'preset_review' }), undefined)
+  assert.equal(h.denial({ agent: undefined }), undefined)
+  assert.equal(h.denial({ agent: { tools: [] } }), undefined)
+  assert.equal(h.denial({ toolStep: { agent: exec.agent, declarations: [{ name: 'subagent' }] } }), undefined)
+  for (const agent of [{ session: { header: { origin: 'subagent' } } },
+    { session: { header: { delegationDepth: 1 } } }, { options: { subagentDepth: 2 } }]) {
+    assert.equal(h.guidance({ scope: agent, session: agent.session }), '')
+    assert.equal(h.denial({ agent }), undefined)
+  }
+  h.save([preset], { delegationMode: 'prefer' })
+  assert.equal(h.denial(), undefined)
+})
+
+test('strict policy withdraws when no usable role remains', () => {
+  const h = harness([preset], { delegationMode: 'strict' })
+  for (const rows of [[], [preset, preset], [{ ...preset, enabled: false }],
+    [{ ...preset, model: 'm' }], [{ ...preset, provider: 'p', model: ' m' }], [{ ...preset, reasoningEffort: 'high' }]]) {
+    h.save(rows)
+    assert.equal(h.guidance(), '')
+    assert.equal(h.denial(), undefined)
+  }
 })
 
 test('plain spawn inherits the parent and uses native delivery, depth and cancellation', async () => {

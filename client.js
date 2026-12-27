@@ -9,6 +9,12 @@ window.__ModuleLoader__.load({
     const zh = {
       baseHint: '基础预设决定系统指令和工具组合。留空则跟随父智能体。',
       title: '子智能体预设', intro: '主智能体根据用途选择工具。每个启用的预设对应一个独立工具，使用你指定的模型和角色指令。',
+      mode: '主智能体委派策略', off: '关闭引导', prefer: '优先使用预设（默认）', strict: '仅用预设独立委派',
+      offHint: '仍可点名调用预设。插件不引导或限制工具选择。',
+      preferHint: '优先匹配「何时使用」。用户明确指定、没有合适预设或启动失败时，可使用原生 subagent。',
+      strictHint: '有可用预设时，主智能体即使收到明确要求也无法直接调用 subagent。无匹配或启动失败时，由主智能体处理或说明限制。需要继承对话时仍可使用环境提供的 subagent_fork。',
+      dormant: '当前没有启用的预设，委派策略暂不生效。', explain: '提示主智能体在任务描述中简述选择或回退原因',
+      saveHint: '策略已更改，请在下方点击「保存全部」。',
       add: '＋ 添加预设', select: '选择预设', duplicate: '复制', remove: '删除', confirm: '确认删除', cancel: '取消', active: '已启用', inactive: '已停用', enable: '启用此预设',
       empty: '还没有预设。添加一个预设，说明哪些任务适合交给它。', unnamed: '未命名',
       id: '预设 ID', idHint: '以小写字母开头，只能包含小写字母、数字和下划线，最多 32 个字符。', idTaken: '这个 ID 已被使用，请换一个。',
@@ -24,6 +30,12 @@ window.__ModuleLoader__.load({
     const en = {
       baseHint: 'The base preset provides system instructions and tools. Leave blank to inherit from the parent.',
       title: 'Subagent presets', intro: 'The parent chooses a tool based on its description. Each enabled preset provides a separate tool with your model and role instructions.',
+      mode: 'Main agent delegation', off: 'No guidance', prefer: 'Prefer presets (default)', strict: 'Presets only for independent tasks',
+      offHint: 'Presets remain callable. The plugin leaves tool selection to the agent.',
+      preferHint: 'Match tasks to “When to use”. Allow subagent for explicit requests, unmatched tasks or failed launches.',
+      strictHint: 'With an available preset, direct subagent calls by the main agent are blocked even on request. If no preset fits or a launch fails, the agent handles the work or explains the limitation. It can still use subagent_fork for inherited context if available.',
+      dormant: 'Delegation rules are inactive until a preset is enabled.', explain: 'Ask for a brief choice or fallback reason in the task description',
+      saveHint: 'Delegation settings changed. Choose Save all below to apply them.',
       add: '+ Add preset', select: 'Select preset', duplicate: 'Duplicate', remove: 'Delete', confirm: 'Confirm deletion', cancel: 'Cancel', active: 'Enabled', inactive: 'Disabled', enable: 'Enable preset',
       empty: 'Add your first preset and describe which tasks it should handle.', unnamed: 'Untitled',
       id: 'Preset ID', idHint: 'Start with a lowercase letter. Use up to 32 lowercase letters, digits or underscores.', idTaken: 'This ID is already in use.',
@@ -185,7 +197,7 @@ window.__ModuleLoader__.load({
       if (snapshot.status !== 'ready' || !Array.isArray(snapshot.value?.presets)) {
         return h('p', { role: 'status' }, t(snapshot.status === 'loading' ? 'loading' : 'unavailable'))
       }
-      const rows = draft?.rows ?? snapshot.value.presets
+      const { presets: rows, delegationMode: mode = 'prefer', explainChoice = true } = draft?.value ?? snapshot.value
       const selected = Math.max(0, Math.min(index, rows.length - 1))
       const row = rows[selected]
       const removing = !!row && pendingRemoval?.id === row.id && pendingRemoval.revision === snapshot.revision
@@ -196,17 +208,21 @@ window.__ModuleLoader__.load({
       const conflict = draft && !saving && draft.revision !== snapshot.revision
       const full = rows.length >= limit
       function pick(i) { select(i); confirm(null) }
-      function update(next, i = selected) {
-        setDraft({ revision: draft?.revision ?? snapshot.revision, rows: next })
+      function change(patch, i = selected) {
+        setDraft({ revision: draft?.revision ?? snapshot.revision, value: { ...(draft?.value ?? snapshot.value), ...patch } })
         pick(i)
         report('')
       }
+      function update(next, i) { change({ presets: next }, i) }
       function append(source) { update([...rows, newRow(rows, source)], rows.length) }
       function discard() { setDraft(null); report(''); pick(0) }
       async function save() {
         report('saving')
         try {
-          const ok = await form.mutate([{ op: 'set', path: ['presets'], value: rows }], draft.revision)
+          const changes = ['presets', 'delegationMode', 'explainChoice']
+            .filter(key => draft.value[key] !== snapshot.value[key])
+            .map(key => ({ op: 'set', path: [key], value: draft.value[key] }))
+          const ok = !changes.length || await form.mutate(changes, draft.revision)
           if (ok) setDraft(null)
           report(ok ? 'saved' : 'failed')
         } catch { report('failed') }
@@ -216,6 +232,17 @@ window.__ModuleLoader__.load({
         h('div', null, h('div', { className: 'dsp-line' },
           h('h3', { className: 'dsp-grow' }, t('title'), ' ', h('span', { className: 'dsp-note' }, `${rows.length} / ${limit}`)),
           button(t('add'), () => append(), locked || full, row ? '' : 'dsp-primary')), h('p', { className: 'dsp-note' }, t('intro'))),
+        h('div', { className: 'dsp-section' },
+          h('label', null, t('mode'),
+            h('select', { value: mode, disabled: locked, onChange: e => change({ delegationMode: e.target.value }) },
+              ['prefer', 'strict', 'off'].map(key => h('option', { key, value: key }, t(key))))),
+          h('p', { className: 'dsp-note', role: 'status' }, t(mode + 'Hint'),
+            mode !== 'off' && !rows.some(item => item.enabled) && ' ' + t('dormant')),
+          mode !== 'off' && h('label', { className: 'dsp-line' }, h('span', { className: 'dsp-grow' }, t('explain')),
+            button(null, () => change({ explainChoice: !explainChoice }), locked, 'dsp-switch',
+              { role: 'switch', 'aria-checked': explainChoice })),
+          status === 'dirty' && (mode !== snapshot.value.delegationMode || explainChoice !== snapshot.value.explainChoice) &&
+            h('p', { className: 'dsp-note' }, t('saveHint'))),
         full && h('p', { className: 'dsp-note' }, t('tooMany')),
         row ? h('div', { className: 'dsp-line dsp-actions' },
           h('select', { 'aria-label': t('select'), className: 'dsp-grow', value: selected, onChange: e => pick(Number(e.target.value)) },
