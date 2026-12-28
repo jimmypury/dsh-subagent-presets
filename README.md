@@ -25,6 +25,12 @@ dsh plugin --profile web add @jimmypury/dsh-subagent-presets
 
 安装后打开 **插件 → 子智能体预设**，点击 **添加预设**。填写 ID 和用途，按需设置其他字段，点击 **保存全部**。新配置会在 DSH 下一次读取可用工具时生效。若列表没有更新，可刷新页面或在新会话中查看。
 
+## 查看子智能体使用的模型
+
+在主会话的 **会话面板 → 子智能体** 中，将鼠标悬停在任务上，查看最近使用的模型、提供方、完整模型 ID 和已记录的思考强度。点击任务打开子会话后，点按标题旁的模型名也能查看详情。
+
+预设和原生委派都按子会话的最近一次请求显示。切换模型后，下一次请求发出时才会更新。目录中找不到名称时显示模型 ID。没有请求记录的任务不显示模型。
+
 ## 选择委派策略
 
 打开 **插件 → 子智能体预设 → 主智能体委派策略**，选好后点击 **保存全部**。设置对整个配置环境生效。已有配置无需重填，升级后默认使用「优先使用预设」。
@@ -69,6 +75,8 @@ If migrating from the old unscoped plugin, back up your presets and remove it fi
 Open **Plugins → Add plugin** in DSH Web and enter the npm package name [`@jimmypury/dsh-subagent-presets`](https://www.npmjs.com/package/@jimmypury/dsh-subagent-presets). To install from source, clone this repo, run `npm ci --ignore-scripts`, then add the absolute directory.
 
 Open **Plugins → Subagent presets**, add a preset, and choose **Save all**.
+
+Hover over a task under **Session panel → Subagents** to see the last model used, its provider, full ID and any recorded reasoning effort. You can also open the child conversation and tap the model name beside its title for details. Both preset and built-in delegations use the last recorded request. A pending model change takes effect on the next request. Missing catalog names fall back to model IDs. No label appears without a recorded model.
 
 For example, create `review`, describe when to use it, and ask the parent to “Call `preset_review` to review the current diff.” Each enabled row exposes a separate delegation tool. DSH handles the child lifecycle through `spawn`.
 

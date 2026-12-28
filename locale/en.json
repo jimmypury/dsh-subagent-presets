@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Subagent presets",
-    "description": "Set a role, model and reasoning effort for each task type. The main agent is guided to prefer matching presets by default. You can disable guidance or restrict direct subagent calls."
+    "description": "Set roles, models and reasoning effort for preset-first delegation. See the last model used in each subagent’s hover card and beside its conversation title."
   }
 }

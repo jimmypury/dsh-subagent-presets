@@ -1,12 +1,13 @@
 window.__ModuleLoader__.load({
   id: '@jimmypury/dsh-subagent-presets',
   factory(require) {
-    const { createElement: h, useState, useEffect, useSyncExternalStore } = require('react')
+    const { createElement: h, Fragment, useId, useState, useEffect, useSyncExternalStore } = require('react')
     const namespace = 'dsh-subagent-presets'
     const slot = 'plugins.bundle.config'
     const limit = 32
     const idPattern = /^[a-z][a-z0-9_]{0,31}$/
     const zh = {
+      lastModel: '最近使用的模型',
       baseHint: '基础预设决定系统指令和工具组合。留空则跟随父智能体。',
       title: '子智能体预设', intro: '主智能体根据用途选择工具。每个启用的预设对应一个独立工具，使用你指定的模型和角色指令。',
       mode: '主智能体委派策略', off: '关闭引导', prefer: '优先使用预设（默认）', strict: '仅用预设独立委派',
@@ -28,6 +29,7 @@ window.__ModuleLoader__.load({
       loading: '正在加载预设…', unavailable: '当前无法读取预设，请检查插件是否已启用。', readonly: '当前配置为只读。', fix: '查看待修正的预设', tooMany: '最多可保存 32 个预设。',
     }
     const en = {
+      lastModel: 'Last model used',
       baseHint: 'The base preset provides system instructions and tools. Leave blank to inherit from the parent.',
       title: 'Subagent presets', intro: 'The parent chooses a tool based on its description. Each enabled preset provides a separate tool with your model and role instructions.',
       mode: 'Main agent delegation', off: 'No guidance', prefer: 'Prefer presets (default)', strict: 'Presets only for independent tasks',
@@ -81,6 +83,57 @@ window.__ModuleLoader__.load({
       .dsp-editor .dsp-empty{padding:20px 12px;border:1px dashed var(--dsw-alias-border-l4);border-radius:10px;text-align:center}
       @container (max-width:420px){.dsp-editor select.dsp-grow{flex-basis:100%}.dsp-editor .dsp-actions{gap:6px}.dsp-editor .dsp-actions button{padding-inline:8px}}
     `
+
+    // Reuse the open session's shared model catalog for labels only. Never
+    // infer a child's route from the parent, a preset or a pending selection.
+    const noDirectory = { getSnapshot: () => null, subscribe: () => () => {} }
+    function ModelLabel({ route, useDspDirectory, t, compact }) {
+      const popoverId = useId()
+      const name = useDspDirectory(directory => directory?.groups
+        .find(group => group.id === route.provider)?.models
+        .find(model => model.id === route.model)?.name?.trim() || route.model)
+      const id = route.provider ? `${route.provider}/${route.model}` : route.model
+      const detail = [id !== name && id, route.reasoningEffort && `${t('reasoningEffort')} ${route.reasoningEffort}`].filter(Boolean).join(' · ')
+      const label = `${t('lastModel')} ${name}`
+      const body = h('div', { style: { fontSize: 12, lineHeight: '17px', whiteSpace: 'normal', overflowWrap: 'anywhere', color: 'var(--dsw-alias-label-secondary)' } },
+        t('lastModel'), ' ', h('strong', { style: { fontWeight: 500, color: 'var(--dsw-alias-label-primary)' } }, name),
+        detail && h('div', null, detail))
+      if (!compact) return body
+
+      // A native popover escapes the header's overflow clip and handles Escape,
+      // focus restoration and outside presses without a document listener.
+      return h(Fragment, null,
+        h('button', {
+          type: 'button', popoverTarget: popoverId, 'aria-label': label, title: [label, detail].filter(Boolean).join('\n'),
+          style: {
+            display: 'block', minWidth: 0, maxWidth: 'min(180px, 26cqi)', boxSizing: 'border-box',
+            whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: 'pointer',
+            fontSize: 12, lineHeight: '20px', padding: '1px 7px', borderRadius: 6,
+            border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)',
+            color: 'var(--dsw-alias-label-secondary)', outlineOffset: 2,
+          },
+        }, name),
+        h('div', { id: popoverId, popover: 'auto', style: {
+          positionArea: 'bottom', positionTryFallbacks: 'flip-inline, flip-block',
+          boxSizing: 'border-box', maxWidth: 'min(320px, 90vw)', padding: '10px 12px', borderRadius: 10,
+          background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l2)',
+        } }, body))
+    }
+
+    function SubagentDetails({ itemId, useSessions, useDspDirectory, t }) {
+      const route = useSessions(state => {
+        const child = state.byId[itemId]
+        const selection = state.projectionsBySession[itemId]?.values.modelSelection ?? child?.projectionValues?.modelSelection
+        return selection?.lastUsed
+      })
+      return route?.model ? h(ModelLabel, { route, useDspDirectory, t }) : null
+    }
+
+    function SubagentHeader({ useSession, useProjection, useDspDirectory, t }) {
+      const child = useSession(session => session.subagent != null)
+      const route = useProjection('modelSelection', selection => selection?.lastUsed)
+      return child && route?.model ? h(ModelLabel, { route, useDspDirectory, t, compact: true }) : null
+    }
 
     function newRow(rows, source) {
       const stem = source && idPattern.test(source.id) ? source.id : 'agent'
@@ -272,6 +325,13 @@ window.__ModuleLoader__.load({
         }
         ctx.slots.inject(slot, () => ctx.slots.register({ name: slot, key: '@jimmypury/dsh-subagent-presets', locale: namespace },
           ({ t }) => h(Editor, { t, form: store, remote })))
+        const inject = sessionId => ({ hooks: {
+          dspDirectory: ctx.get('modelDirectories')?.directoryFor(sessionId).store ?? noDirectory,
+        } })
+        const details = 'conversation.session.panel.activity.item.details'
+        const header = 'conversation.session.header.actions'
+        ctx.slots.inject(details, () => ctx.slots.register({ name: details, key: 'subagents', locale: namespace, inject }, SubagentDetails))
+        ctx.slots.inject(header, () => ctx.slots.register({ name: header, id: namespace, order: 10, locale: namespace, inject }, SubagentHeader))
       },
     }
   },
