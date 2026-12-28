@@ -29,13 +29,5 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm pack --dry-run
-      - name: Publish with provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          # Leave npm credentials unset for OIDC trusted publishing.
-          if [[ -n "$NODE_AUTH_TOKEN" ]]; then
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc"
-            printf '%s\n' '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
-          fi
-          npm publish --access public --provenance
+      - name: Publish to npm using OIDC
+        run: npm publish --access public --provenance

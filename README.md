@@ -106,7 +106,9 @@ npm pack --dry-run
 
 单元测试使用模拟服务。设置 `DSH_INSTALL_DIR` 指向本机 DSH CLI 包目录时，`npm test` 还会在隔离的 Cordis 环境运行集成测试，验证提示词装配、热更新、拦截与卸载。测试不会调用真实模型或写入用户配置。手工验证时可在测试环境保存预设并刷新，依次检查默认选择、严格模式拦截、停用最后一个预设后恢复原生调用。
 
-GitHub Actions 在分支推送和拉取请求时运行测试和打包检查。发布前将版本同步到 `package.json` 和锁文件，推送同名 `vX.Y.Z` 标签。`publish.yml` 检查版本、运行测试并发布带来源证明的公开 npm 包。首次发布可在仓库 Actions Secrets 中配置具有发布权限的 `NPM_TOKEN`。后续可在 npm 将 GitHub Actions 可信发布者设为 `jimmypury/dsh-subagent-presets` 的 `publish.yml`，然后移除令牌。
+GitHub Actions 在分支推送和拉取请求时运行测试和打包检查。发布前将版本同步到 `package.json` 和锁文件，推送对应的 `vX.Y.Z` 标签。`publish.yml` 校验标签、运行测试并通过 [npm 可信发布](https://docs.npmjs.com/trusted-publishers/)（OIDC）发布带来源证明的公开包，无需在仓库中保存 npm 令牌。
+
+npm 端的可信发布者应绑定 GitHub 仓库 `jimmypury/dsh-subagent-presets` 和工作流文件 `publish.yml`，允许直接执行 `npm publish`，Environment 留空。更改仓库名、工作流文件名或部署环境时，请同步更新 npm 端的信任关系。
 
 ## 许可证
 
