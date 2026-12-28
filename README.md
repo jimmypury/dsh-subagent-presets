@@ -37,9 +37,11 @@ dsh plugin --profile web add @jimmypury/dsh-subagent-presets
 
 | 模式 | 主智能体如何委派独立任务 |
 | --- | --- |
-| 优先使用预设 `prefer` | 先按用途匹配，尊重用户指定的工具、角色或模型。用户明确要求、没有合适预设或预设无法启动时，可回退到 `subagent`。这条指引由模型执行，无法保证每次命中。 |
+| 优先使用预设 `prefer` | 每个独立任务默认按用途匹配预设，并遵循用户指定的角色、工具或模型。仅在明确要求原生 `subagent` 工具、没有满足任务和用户要求的预设或匹配的预设启动失败时回退。工具由主智能体选择，插件不会强制改写原生调用。 |
 | 仅用预设独立委派 `strict` | 有可用预设时，插件会拦截主智能体直接调用 `subagent`，即使用户明确要求。无匹配或预设启动失败时，主智能体应自行处理或说明限制。 |
 | 关闭引导 `off` | 保留预设工具，撤下选择指引和调用限制，恢复旧版行为。 |
+
+在 `prefer` 模式下，「检查 subagent 是否可用，再并行启动三个独立的 subagent」仍应先匹配预设。假设 `preset_explorer` 适合只读探索本地项目，主智能体可以在同一轮调用它三次，分别用 `agent-a`、`agent-b`、`agent-c` 分析目录、依赖和测试。要专门测试原生入口，可以说「请直接调用原生 `subagent` 工具，跳过预设」。回退时，主智能体应逐项评估模型和思考强度，只使用当前工具支持的选模参数。
 
 需要继承对话时仍可使用环境提供的 `subagent_fork`。插件只对主智能体直接可见的工具生效。停用、ID 冲突、路由字段不完整或在当前作用域被隐藏的预设不参与引导。没有符合条件的预设时，严格模式也不会拦截。模型服务能否实际启动仍由 DSH 和提供方决定。
 
@@ -82,7 +84,7 @@ For example, create `review`, describe when to use it, and ask the parent to “
 
 Under **Main agent delegation**, choose a mode and select **Save all**. Existing configurations default to `prefer`.
 
-- `prefer` guides the main agent to match each task to a preset by description. Explicit user choices take priority. Direct `subagent` calls remain available for explicit requests, unmatched tasks or failed launches. The model makes the choice.
+- `prefer` guides the main agent to match each independent task by description. “Check availability and start three subagents in parallel” can use the same preset three times with distinct names. The agent should call the native `subagent` tool only if the user specifically requires that tool, no preset meets the task and user constraints, or a preset fails to start. Each fallback calls for a model and effort assessment within the tool’s supported options. The agent makes the choice.
 - `strict` blocks direct `subagent` calls by the main agent, even on request, while it can see at least one eligible preset. If none fits or a launch fails, the agent should handle the work or explain the limitation.
 - `off` keeps the tools and disables both guidance and enforcement.
 

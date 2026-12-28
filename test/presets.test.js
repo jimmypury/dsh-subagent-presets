@@ -12,7 +12,10 @@ function harness(initial, options = {}) {
   const disposers = []
   const save = (presets, settings = options) => { config = Config({ presets, ...settings }) }
   save(initial)
-  const native = ['subagent', 'subagent_fork', 'list_subagent_models'].map(name => ({ name }))
+  const native = [
+    { name: 'subagent', parameters: { properties: { provider: {}, model: {}, reasoning_effort: {} } } },
+    { name: 'subagent_fork' }, { name: 'list_subagent_models' },
+  ]
   const all = () => source.getAll()
   apply({
     effect(run) { disposers.push(run()) },
@@ -54,22 +57,53 @@ test('legacy configs prefer enabled roles, with user choice, discovery and fork 
   const h = harness([{ ...preset, prompt: 'secret', provider: 'private', model: 'hidden' },
     { ...preset, id: 'other', enabled: false }])
   const text = h.guidance()
-  assert.match(text, /Prefer a matching preset/)
+  assert.match(text, /use a matching preset by default/i)
   assert.match(text, /preset_review/)
   assert.match(text, /explicit user/)
   assert.match(text, /list_subagent_models/)
   assert.match(text, /subagent_fork/)
-  assert.match(text, /reason/)
+  assert.match(text, /fallback reason/)
   assert.doesNotMatch(text, /preset_other|secret|private|hidden/)
   assert.equal(h.denial(), undefined)
   h.save([{ ...preset, id: 'custom' }], { explainChoice: false })
   assert.match(h.guidance(), /preset_custom/)
-  assert.doesNotMatch(h.guidance(), /preset_review|reason/)
+  assert.doesNotMatch(h.guidance(), /preset_review|fallback reason|description field/)
   h.save([preset], { delegationMode: 'off' })
   assert.equal(h.guidance(), '')
   assert.ok(h.get())
   assert.equal(h.denial(), undefined)
   assert.throws(() => harness([], { delegationMode: 'unknown' }))
+})
+
+test('prefer distinguishes generic parallel work and tool checks from an explicit native call', () => {
+  const h = harness([preset])
+  const text = h.guidance()
+  assert.match(text, /subagents.*子代理.*子智能体/)
+  assert.match(text, /availability check.*does not select a launcher/i)
+  assert.match(text, /same preset.*parallel/i)
+  assert.match(text, /explicitly requires the native `subagent` tool/)
+  assert.match(text, /no preset (fits|matches).*fails to start/)
+  assert.doesNotMatch(text, /only when requested/i)
+  assert.match(text, /provider.*model.*reasoning_effort/)
+  assert.equal(h.denial(), undefined)
+})
+
+test('fallback advice follows native capabilities and visible discovery tools', () => {
+  const h = harness([preset])
+  const native = properties => ({ name: 'subagent', parameters: { properties } })
+  const guidance = (...tools) => h.guidance({ scope: { tools: [h.get(), ...tools] } })
+  for (const properties of [{}, { provider: {} }, { model: {} }]) {
+    const fixed = guidance(native(properties), { name: 'list_subagent_models' })
+    assert.doesNotMatch(fixed, /list_subagent_models|`provider`|`model`|reasoning_effort|subagent_fork/)
+  }
+  const wrapped = { ...native({}), origin: native({ provider: {}, model: {} }) }
+  assert.doesNotMatch(guidance(wrapped), /`provider`|`model`/)
+  const selectable = guidance(native({ provider: {}, model: {} }))
+  assert.match(selectable, /`provider`.*`model`/)
+  assert.doesNotMatch(selectable, /list_subagent_models|reasoning_effort/)
+  assert.doesNotMatch(guidance({ name: 'subagent_fork' }), /native `subagent`|fallback reason/)
+  h.save([preset], { delegationMode: 'strict' })
+  assert.doesNotMatch(h.guidance(), /native `subagent`|fallback reason|`provider`|reasoning_effort/)
 })
 
 test('guidance respects captured declarations, restrictions, shadowing and host wrappers', () => {
@@ -79,7 +113,7 @@ test('guidance respects captured declarations, restrictions, shadowing and host 
   const toolStep = { agent: scope, declarations: [{ name: 'preset_review', origin: h.get() }, { name: 'preset_fix' }] }
   const text = h.guidance({ scope, toolStep })
   assert.match(text, /preset_review/)
-  assert.doesNotMatch(text, /preset_fix|subagent_fork|list_subagent_models|Use subagent/)
+  assert.doesNotMatch(text, /preset_fix|subagent_fork|list_subagent_models|native `subagent`|fallback|`provider`|reasoning_effort/)
   assert.equal(h.guidance({ scope: { tools: [] }, toolStep }), '')
   h.save([{ ...preset, model: 'other', provider: 'p' }])
   assert.equal(h.guidance({ scope, toolStep }), '')
@@ -88,7 +122,7 @@ test('guidance respects captured declarations, restrictions, shadowing and host 
 test('strict mode denies only direct generic delegation from the main agent with visible presets', () => {
   const h = harness([preset], { delegationMode: 'strict' })
   assert.match(h.guidance(), /Use only/)
-  assert.doesNotMatch(h.guidance(), /list_subagent_models|Use subagent only/)
+  assert.doesNotMatch(h.guidance(), /list_subagent_models|native `subagent`|fallback/)
   assert.match(h.denial(), /preset_review/)
   assert.equal(h.denial({ name: 'subagent_fork' }), undefined)
   assert.equal(h.denial({ name: 'preset_review' }), undefined)
@@ -117,6 +151,7 @@ test('strict policy withdraws when no usable role remains', () => {
 test('plain spawn inherits the parent and uses native delivery, depth and cancellation', async () => {
   const h = harness([preset])
   const tool = h.get()
+  assert.equal(tool.isConcurrencySafe(args), true)
   const result = await tool.execute(args, exec)
   assert.deepEqual(h.calls, [{ provider: 'spawn', delivery: 'parent', signal: exec.signal,
     parent: exec.agent, label: args.description, name: args.name, maxDepth: 3,

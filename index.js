@@ -87,23 +87,33 @@ function makeTool(ctx, preset, current) {
   return tool
 }
 
-function delegationGuidance({ roles, names, mode }, explain) {
+function delegationGuidance({ roles, tools, mode }, explain) {
+  const native = mode === 'prefer' && tools.get('subagent')
   const rules = [
-    `Before delegating, match each task to the descriptions of these preset tools: ${roles.join(', ')}.`,
-    'Prefer a matching preset for independent work. It applies the configured model and effort. Batch independent calls together and verify results.',
+    `For independent delegation, match each task to these tools by description: ${roles.join(', ')}.`,
+    'Each preset launches a real independent subagent with its configured model and effort. The same preset can be called repeatedly in parallel with distinct child names. Batch independent calls in one message and verify results.',
   ]
   if (mode === 'strict') {
     rules.push('Use only these presets for independent delegation. If none fits or a launch fails, do the work yourself or explain the limitation.')
   } else {
-    rules.push('Honor explicit user choices of tool, role or model.')
-    if (names.has('subagent')) {
-      rules.push('Use subagent only when requested, no preset fits, or a preset cannot start. Evaluate the model and effort for each fallback, using only supported arguments' +
-        (names.has('list_subagent_models') ? ' and checking list_subagent_models as needed.' : '.'))
+    rules.push('Use a matching preset by default, including for parallel tests. Respect explicit user choices of role, model or tool.')
+    if (native) {
+      rules.push(
+        'Treat “subagent”, “subagents”, “子代理”, “子智能体” and “启动三个独立的 subagent” as capability requests. A tool availability check or a requirement to launch real agents does not select a launcher.',
+        'Call `subagent` only if the user explicitly requires the native `subagent` tool itself, no preset fits the task and user constraints, or a matching preset fails to start.',
+        'Evaluate the model and effort for each fallback.',
+      )
+      const params = native.parameters?.properties
+      if (params?.provider && params.model) {
+        if (tools.has('list_subagent_models')) rules.push('Check `list_subagent_models` before selecting an unverified route.')
+        rules.push('Set `provider` and `model` together for a specific route' +
+          (params.reasoning_effort ? ' and choose a supported `reasoning_effort` when applicable.' : '.'))
+      }
     }
   }
-  if (names.has('subagent_fork')) rules.push('Use subagent_fork when the child needs the conversation history.')
-  if (explain) rules.push('Briefly state the task-based reason for the chosen tool or fallback in its description.')
-  return rules.join(' ')
+  if (tools.has('subagent_fork')) rules.push('Use `subagent_fork` when the child needs inherited conversation history.')
+  if (explain) rules.push(`Briefly state the task fit${native ? ' or fallback reason' : ''} in each call’s description field.`)
+  return rules.join('\n')
 }
 
 export function apply(ctx, config) {
@@ -144,14 +154,15 @@ export function apply(ctx, config) {
     // Match the step's actual declarations. A scoped tool may shadow a preset
     // by name, and an execution host may wrap it while retaining its origin.
     const tools = toolStep && toolStep.agent === scope ? toolStep.declarations : ctx.tools.getAll(scope)
-    const visible = new Map(tools.map(tool => [tool.name, tool.origin ?? tool]))
+    const visible = new Map(tools.map(tool => [tool.name, tool]))
     const definitions = current()
     const roles = []
     for (const preset of config.presets.get()) {
       const key = `preset_${preset.id}`
-      if (definitions.has(key) && visible.get(key) === definitions.get(key) && validRoute(preset)) roles.push(key)
+      const declared = visible.get(key)
+      if (declared && (declared.origin ?? declared) === definitions.get(key) && validRoute(preset)) roles.push(key)
     }
-    if (roles.length) return { roles, names: visible, mode }
+    if (roles.length) return { roles, tools: visible, mode }
   }
 
   ctx.effect(() => ctx.systemPrompt.section({

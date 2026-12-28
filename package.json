@@ -1,6 +1,6 @@
 {
   "name": "@jimmypury/dsh-subagent-presets",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publishConfig": { "access": "public" },
   "description": "Configure subagent presets and see the model each subagent last used in DeepSeek Harness Web.",
   "author": "jimmypury",
